@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Klasifikasi Baju/Celana/Sepatu — Servo Control</title>
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:      #0d1117;
+      --surface: #161b22;
+      --border:  #30363d;
+      --accent:  #58a6ff;
+      --green:   #3fb950;
+      --red:     #f85149;
+      --text:    #e6edf3;
+      --muted:   #8b949e;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 32px 16px 64px;
+    }
+
+    header { text-align: center; margin-bottom: 24px; }
+    header h1 { font-size: 1.4rem; font-weight: 700; }
+    header p  { color: var(--muted); font-size: 0.85rem; margin-top: 6px; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      width: 100%;
+      max-width: 380px;
+    }
+
+    .btn-row { display: flex; gap: 10px; margin-bottom: 20px; }
+    .btn-row button {
+      flex: 1;
+      padding: 13px 0;
+      font-size: 0.9rem;
+      font-weight: 700;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .btn-row button:disabled { opacity: 0.35; cursor: not-allowed; }
+    #btn-start { background: var(--accent); color: #0d1117; }
+    #btn-stop  { background: #2d1b1b; color: var(--red); border: 1px solid var(--red); }
+
+    #webcam-container {
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #000;
+      border: 1px solid var(--border);
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #webcam-container canvas { width: 100% !important; height: 100% !important; object-fit: cover; }
+    .cam-placeholder { color: var(--muted); font-size: 0.85rem; text-align: center; }
+
+    /* ── 4 Kelas Indikator ────────────────────────────────── */
+    .class-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .class-box {
+      padding: 12px 8px;
+      text-align: center;
+      border-radius: 8px;
+      border: 2px solid var(--border);
+      background: var(--bg);
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--muted);
+      transition: all 0.15s;
+    }
+    .class-box.active {
+      border-color: var(--green);
+      color: var(--green);
+      background: #0d2b1a;
+    }
+
+    #prediction-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+      display: none;
+    }
+    .label-row { display: flex; justify-content: space-between; align-items: center; }
+    #pred-class { font-size: 1.3rem; font-weight: 700; text-transform: uppercase; color: var(--accent); }
+    #pred-conf  { font-size: 0.85rem; color: var(--muted); }
+    .conf-bar-track { height: 4px; background: var(--border); border-radius: 4px; margin-top: 8px; overflow: hidden; }
+    #conf-bar { height: 100%; width: 0%; background: var(--accent); border-radius: 4px; transition: width 0.15s; }
+
+    .log-header { display: flex; justify-content: space-between; margin-bottom: 8px; }
+    .log-title { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; color: var(--muted); }
+    #btn-clear { font-size: 0.7rem; color: var(--muted); background: none; border: none; cursor: pointer; }
+
+    #log-container {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      max-height: 130px;
+      overflow-y: auto;
+      font-family: monospace;
+      font-size: 0.75rem;
+    }
+    .log-entry { display: flex; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--border); }
+    .log-entry:last-child { border-bottom: none; }
+    .log-time { color: var(--muted); flex-shrink: 0; }
+    .log-cmd  { color: var(--green); }
+    .log-err  { color: var(--red); }
+
+    .status-row { display: flex; align-items: center; gap: 6px; margin-top: 16px; font-size: 0.78rem; color: var(--muted); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border); }
+    .dot.active { background: var(--green); }
+    .dot.error  { background: var(--red); }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Klasifikasi Baju / Celana / Sepatu</h1>
+  <p>Deteksi via kamera → kontrol servo Arduino Uno</p>
+</header>
+
+<div class="card">
+
+  <div class="btn-row">
+    <button id="btn-start" onclick="init()">Mulai</button>
+    <button id="btn-stop" onclick="stopCam()" disabled>Stop</button>
+  </div>
+
+  <div id="webcam-container">
+    <div class="cam-placeholder">Tekan Mulai untuk aktifkan kamera</div>
+  </div>
+
+  <div class="class-grid">
+    <div class="class-box" id="box-baju">Baju</div>
+    <div class="class-box" id="box-celana">Celana</div>
+    <div class="class-box" id="box-sepatu">Sepatu</div>
+    <div class="class-box" id="box-unknown">Unknown</div>
+  </div>
+
+  <div id="prediction-box">
+    <div class="label-row">
+      <span id="pred-class">—</span>
+      <span id="pred-conf">—%</span>
+    </div>
+    <div class="conf-bar-track"><div id="conf-bar"></div></div>
+  </div>
+
+  <div class="log-header">
+    <span class="log-title">Log</span>
+    <button id="btn-clear" onclick="clearLog()">Hapus</button>
+  </div>
+  <div id="log-container">
+    <div class="log-entry"><span class="log-time">--:--:--</span><span class="log-cmd">Menunggu deteksi...</span></div>
+  </div>
+
+  <div class="status-row">
+    <div class="dot" id="status-dot"></div>
+    <span id="status-text">Kamera belum aktif</span>
+  </div>
+
+</div>
+
+<script>
+  // ── GANTI URL MODEL TEACHABLE MACHINE KAMU DI SINI ─────────
+  const MODEL_URL  = "https://teachablemachine.withgoogle.com/models/vNANV9pXy/";
+  const SERVER_URL = "http://localhost:3000/servo";
+
+  let model, webcam, lastCommand = "", isRunning = false;
+
+  function now() { return new Date().toLocaleTimeString('id-ID', { hour12: false }); }
+
+  function addLog(msg, isError = false) {
+    const container = document.getElementById('log-container');
+    if (container.children.length === 1 && container.textContent.includes('Menunggu deteksi')) {
+      container.innerHTML = '';
+    }
+    const entry = document.createElement('div');
+    entry.className = 'log-entry';
+    entry.innerHTML = `<span class="log-time">${now()}</span><span class="${isError ? 'log-err' : 'log-cmd'}">${msg}</span>`;
+    container.prepend(entry);
+    while (container.children.length > 30) container.lastChild.remove();
+  }
+
+  function clearLog() {
+    document.getElementById('log-container').innerHTML =
+      `<div class="log-entry"><span class="log-time">--:--:--</span><span class="log-cmd">Log dibersihkan.</span></div>`;
+  }
+
+  function setStatus(state, text) {
+    document.getElementById('status-dot').className = 'dot' + (state ? ` ${state}` : '');
+    document.getElementById('status-text').textContent = text;
+  }
+
+  function highlightClass(cls) {
+    ['baju', 'celana', 'sepatu', 'unknown'].forEach(c => {
+      document.getElementById('box-' + c).className = 'class-box' + (c === cls ? ' active' : '');
+    });
+  }
+
+  async function init() {
+    const btnStart = document.getElementById('btn-start');
+    const btnStop  = document.getElementById('btn-stop');
+
+    btnStart.disabled = true;
+    btnStart.textContent = 'Memuat...';
+    setStatus('', 'Memuat model...');
+
+    try {
+      model = await tmImage.load(MODEL_URL + "model.json", MODEL_URL + "metadata.json");
+      addLog('Model berhasil dimuat.');
+    } catch (e) {
+      addLog('Gagal memuat model: ' + e.message, true);
+      setStatus('error', 'Gagal memuat model');
+      btnStart.disabled = false;
+      btnStart.textContent = 'Coba Lagi';
+      return;
+    }
+
+    try {
+      webcam = new tmImage.Webcam(300, 300, true);
+      await webcam.setup();
+      await webcam.play();
+    } catch (e) {
+      addLog('Gagal akses kamera: ' + e.message, true);
+      setStatus('error', 'Akses kamera ditolak');
+      btnStart.disabled = false;
+      btnStart.textContent = 'Coba Lagi';
+      return;
+    }
+
+    const container = document.getElementById('webcam-container');
+    container.innerHTML = '';
+    container.appendChild(webcam.canvas);
+
+    document.getElementById('prediction-box').style.display = 'block';
+
+    isRunning = true;
+    lastCommand = '';
+    btnStart.disabled = true;
+    btnStop.disabled  = false;
+    setStatus('active', 'Mendeteksi...');
+    addLog('Sistem aktif.');
+
+    window.requestAnimationFrame(loop);
+  }
+
+  function stopCam() {
+    if (!isRunning) return;
+    isRunning = false;
+    if (webcam) webcam.stop();
+
+    document.getElementById('webcam-container').innerHTML =
+      '<div class="cam-placeholder">Kamera dihentikan</div>';
+
+    document.getElementById('pred-class').textContent = '—';
+    document.getElementById('pred-conf').textContent  = '—%';
+    document.getElementById('conf-bar').style.width   = '0%';
+    highlightClass('');
+
+    document.getElementById('btn-start').disabled = false;
+    document.getElementById('btn-start').textContent = 'Mulai';
+    document.getElementById('btn-stop').disabled = true;
+
+    setStatus('', 'Kamera dihentikan');
+    addLog('Sistem dihentikan.');
+  }
+
+  async function loop() {
+    if (!isRunning) return;
+    webcam.update();
+    await predict();
+    window.requestAnimationFrame(loop);
+  }
+
+  async function predict() {
+    const prediction = await model.predict(webcam.canvas);
+    const best = prediction.reduce((a, b) => a.probability > b.probability ? a : b);
+
+    const conf = (best.probability * 100).toFixed(1);
+    const clsLower = best.className.toLowerCase();
+
+    document.getElementById('pred-class').textContent = best.className.toUpperCase();
+    document.getElementById('pred-conf').textContent  = conf + '%';
+    document.getElementById('conf-bar').style.width = conf + '%';
+
+    if (best.probability > 0.90 && clsLower !== lastCommand) {
+      lastCommand = clsLower;
+      highlightClass(clsLower);
+      addLog(`→ Kirim: ${best.className.toUpperCase()} (${conf}%)`);
+
+      try {
+        const res = await fetch(SERVER_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prediction: clsLower })
+        });
+        if (!res.ok) throw new Error('Server error ' + res.status);
+      } catch (e) {
+        addLog('Gagal kirim ke server: ' + e.message, true);
+        setStatus('error', 'Koneksi server gagal');
+      }
+    }
+  }
+
+  window.addEventListener('load', () => {
+    if (typeof tmImage === 'undefined') {
+      document.getElementById('btn-start').disabled = true;
+      document.getElementById('btn-start').textContent = 'Library gagal — refresh';
+      setStatus('error', 'Gagal memuat library');
+    } else {
+      setStatus('', 'Siap — tekan Mulai');
+    }
+  });
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8.5/dist/teachablemachine-image.min.js"></script>
+
+</body>
+</html>
